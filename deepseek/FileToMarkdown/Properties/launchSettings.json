@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "FileToMarkdown": {
+      "commandName": "Project",
+      "commandLineArgs": "C:\\src\\personal\\cpp-ctrader\\useralgos *.h,*.cpp C:\\src\\personal\\csharp-File-Splitter-as-MD\\results\\deepseek"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+<Solution>
+  <Folder Name="/claude/">
+    <Project Path="claude/CodeDumper.csproj" />
+  </Folder>
+  <Folder Name="/deepseek/">
+    <Project Path="deepseek/FileToMarkdown/FileToMarkdown.csproj" />
+  </Folder>
+  <Folder Name="/gemini/">
+    <Project Path="gemini/ScannerApp.csproj" />
+  </Folder>
+  <Folder Name="/perpl/">
+    <Project Path="perpl/ScanToMarkdown.csproj" />
+  </Folder>
+</Solution>
