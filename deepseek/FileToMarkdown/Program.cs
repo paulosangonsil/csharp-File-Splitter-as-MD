@@ -9,16 +9,41 @@ int maxSizeKB = LoadMaxSizeKB();
 // 2. Parse arguments
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("Usage: program <scan_path> <extensions> [output_path]");
+    Console.Error.WriteLine("Usage: program <scan_path> <extensions> [output_path] [start_md_index]");
     Console.Error.WriteLine("Extensions: patterns separated by comma, ex: \"*.cs,*.cpp,*cpp*\"");
+    Console.Error.WriteLine("start_md_index: optional number to start .md file numbering (default: 1)");
     return 1;
 }
 
 string scanPath = args[0];
 string[] patterns = args[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-string outputDir = args.Length >= 3 ? args[2] : Directory.GetCurrentDirectory();
 
-// Resolver caminhos absolutos
+string outputDir;
+int startMdIndex = 1;
+
+if (args.Length >= 3)
+{
+    // Check if the last argument is a number (start index) or a directory
+    if (args.Length >= 4 || !int.TryParse(args[^1], out startMdIndex))
+    {
+        outputDir = args[2];
+        if (args.Length >= 4 && int.TryParse(args[^1], out startMdIndex))
+        {
+            // args[2] is output dir, args[3] is start index
+        }
+    }
+    else
+    {
+        // Only 3 args and the 3rd is a number, so it's the start index, no output dir
+        outputDir = Directory.GetCurrentDirectory();
+    }
+}
+else
+{
+    outputDir = Directory.GetCurrentDirectory();
+}
+
+// Resolve absolute paths
 scanPath = Path.GetFullPath(scanPath);
 outputDir = Path.GetFullPath(outputDir);
 Directory.CreateDirectory(outputDir);
@@ -66,7 +91,7 @@ var languageMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCas
 };
 
 // 5. Processing
-int mdIndex = 1;
+int mdIndex = startMdIndex;
 StreamWriter? currentWriter = null;
 int currentSize = 0;
 
@@ -78,7 +103,7 @@ try
         string extension = Path.GetExtension(filePath);
         string? fenceLanguage = languageMap.TryGetValue(extension, out string? lang) ? lang : null;
 
-        // Ler conteúdo como string (UTF-8)
+        // Read content as string (UTF-8)
         string fileContent;
         try
         {
@@ -181,9 +206,9 @@ static int LoadMaxSizeKB()
 {
     try
     {
+        string configPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
         var builder = new ConfigurationBuilder()
-            .SetBasePath(AppContext.BaseDirectory)
-            .AddJsonFile("appsettings.json", optional: true);
+            .AddJsonFile(configPath, optional: true);
 
         var config = builder.Build();
         return int.TryParse(config["MaxMdFileSizeKB"], out int val) ? val : DefaultMaxSizeKB;

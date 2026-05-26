@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 
 // ─── Configuration ────────────────────────────────────────────────────────────
@@ -18,18 +17,24 @@ int maxMdBytes = config.GetValue<int>("MaxMdSizeBytes", 28 * 1024); // default 2
 if (args.Length < 2)
 {
     Console.Error.WriteLine("""
-        Usage: CodeDumper <scan-path> <ext1[,ext2,...]> [output-path]
+        Usage: CodeDumper <scan-path> <ext1[,ext2,...]> [output-path] [start-index]
 
         Examples:
           CodeDumper ./src .cs,.h,.cpp ./out
-          CodeDumper C:\project .*cpp* 
+          CodeDumper ./src .cs,.h,.cpp ./out 5   <- começa em 005.md
+          CodeDumper C:\project .*cpp*
         """);
     return 1;
 }
 
-string scanPath   = Path.GetFullPath(args[0]);
-string[] rawExts  = args[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-string outputDir  = args.Length >= 3 ? Path.GetFullPath(args[2]) : invocationDir;
+string scanPath = Path.GetFullPath(args[0]);
+string[] rawExts = args[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+string outputDir = args.Length >= 3 ? Path.GetFullPath(args[2]) : invocationDir;
+
+// Último argumento opcional: número sequencial inicial dos .md (≥ 1)
+int mdStartIndex = 1;
+if (args.Length >= 4 && int.TryParse(args[^1], out int parsedStart) && parsedStart >= 1)
+    mdStartIndex = parsedStart;
 
 if (!Directory.Exists(scanPath))
 {
@@ -92,32 +97,32 @@ static string FenceLang(string filePath)
     var ext = Path.GetExtension(filePath).ToLowerInvariant();
     return ext switch
     {
-        ".cs"           => "csharp",
+        ".cs" => "csharp",
         ".cpp" or ".cc" or ".cxx" => "cpp",
-        ".c"            => "c",
-        ".h" or ".hpp"  => "cpp",
-        ".java"         => "java",
-        ".py"           => "python",
-        ".js"           => "javascript",
-        ".ts"           => "typescript",
-        ".go"           => "go",
-        ".rs"           => "rust",
-        ".rb"           => "ruby",
-        ".php"          => "php",
-        ".swift"        => "swift",
-        ".kt"           => "kotlin",
-        ".fs"           => "fsharp",
-        ".vb"           => "vbnet",
-        ".sh" or ".bash"=> "bash",
-        ".ps1"          => "powershell",
-        ".sql"          => "sql",
-        ".json"         => "json",
-        ".xml"          => "xml",
+        ".c" => "c",
+        ".h" or ".hpp" => "cpp",
+        ".java" => "java",
+        ".py" => "python",
+        ".js" => "javascript",
+        ".ts" => "typescript",
+        ".go" => "go",
+        ".rs" => "rust",
+        ".rb" => "ruby",
+        ".php" => "php",
+        ".swift" => "swift",
+        ".kt" => "kotlin",
+        ".fs" => "fsharp",
+        ".vb" => "vbnet",
+        ".sh" or ".bash" => "bash",
+        ".ps1" => "powershell",
+        ".sql" => "sql",
+        ".json" => "json",
+        ".xml" => "xml",
         ".yaml" or ".yml" => "yaml",
-        ".html" or ".htm"=> "html",
-        ".css"          => "css",
-        ".md"           => "markdown",
-        _               => string.Empty   // unknown → plain text, no lang tag
+        ".html" or ".htm" => "html",
+        ".css" => "css",
+        ".md" => "markdown",
+        _ => string.Empty   // unknown → plain text, no lang tag
     };
 }
 
@@ -135,11 +140,11 @@ if (files.Count == 0)
     return 0;
 }
 
-Console.WriteLine($"[INFO] Found {files.Count} file(s). Max .md size: {maxMdBytes} bytes.");
+Console.WriteLine($"[INFO] Found {files.Count} file(s). Max .md size: {maxMdBytes} bytes. Starting index: {mdStartIndex:D3}.");
 
 // ─── Writer state ─────────────────────────────────────────────────────────────
 
-int mdIndex = 1;
+int mdIndex = mdStartIndex;
 int currentSize = 0;
 StreamWriter? writer = null;
 
@@ -186,7 +191,7 @@ void WriteChunk(string text)
 foreach (var absPath in files)
 {
     var relPath = Path.GetRelativePath(scanPath, absPath).Replace('\\', '/');
-    var lang    = FenceLang(absPath);
+    var lang = FenceLang(absPath);
 
     string content;
     try { content = File.ReadAllText(absPath, Encoding.UTF8); }
@@ -210,8 +215,8 @@ foreach (var absPath in files)
 
     // Compute the content bytes
     var contentBytes = Encoding.UTF8.GetBytes(content);
-    var fenceOpen    = lang.Length > 0 ? $"```{lang}\n" : string.Empty;
-    var fenceClose   = lang.Length > 0 ? "```\n"        : string.Empty;
+    var fenceOpen = lang.Length > 0 ? $"```{lang}\n" : string.Empty;
+    var fenceClose = lang.Length > 0 ? "```\n" : string.Empty;
 
     // Overhead per part (approximate — part numbers ≤ 4 digits for the estimate)
     // "--- start of 'X', part 0001 of 0001 ---\n" + fenceOpen + fenceClose + "--- end of X, part 0001 ---\n\n"
@@ -240,11 +245,11 @@ foreach (var absPath in files)
         EnsureWriter();
 
         var startTag = $"--- start of '{relPath}', part {partIndex:D4} of {totalParts:D4} ---\n";
-        var endTag   = $"--- end of '{relPath}', part {partIndex:D4} ---\n\n";
+        var endTag = $"--- end of '{relPath}', part {partIndex:D4} ---\n\n";
 
-        int headerBytes  = Encoding.UTF8.GetByteCount(startTag + fenceOpen);
-        int footerBytes  = Encoding.UTF8.GetByteCount(fenceClose + endTag);
-        int available    = maxMdBytes - currentSize - headerBytes - footerBytes;
+        int headerBytes = Encoding.UTF8.GetByteCount(startTag + fenceOpen);
+        int footerBytes = Encoding.UTF8.GetByteCount(fenceClose + endTag);
+        int available = maxMdBytes - currentSize - headerBytes - footerBytes;
 
         // If there is no room even for the headers, roll to a new md
         if (available <= 0)
@@ -254,7 +259,7 @@ foreach (var absPath in files)
         }
 
         int remaining = contentBytes.Length - contentOffset;
-        int take      = Math.Min(available, remaining);
+        int take = Math.Min(available, remaining);
         if (take < 0) take = 0;
 
         var slice = Encoding.UTF8.GetString(contentBytes, contentOffset, take);

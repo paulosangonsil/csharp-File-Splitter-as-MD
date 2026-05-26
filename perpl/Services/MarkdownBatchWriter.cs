@@ -19,6 +19,7 @@ internal sealed class MarkdownBatchWriter : IAsyncDisposable
         _maxMarkdownSizeBytes = parameters.MaxMarkdownSizeBytes;
         _outputDirectory = parameters.OutputDirectory;
         _rootInputDirectory = parameters.RootInputDirectory;
+        _generatedFileCount = parameters.StartFromSequence - 1; // próximo será StartFromSequence
     }
 
     public int GeneratedFileCount => _generatedFileCount;
