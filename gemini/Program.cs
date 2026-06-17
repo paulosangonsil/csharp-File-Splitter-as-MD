@@ -17,9 +17,10 @@ if (!int.TryParse(config["MaxMdSizeInBytes"], out int maxMdSize))
 // 2. Validate command line arguments
 if (args.Length < 2)
 {
-    Console.WriteLine("Usage: <program> <scan_path> <extensions> [output_path] [start_number]");
-    Console.WriteLine("Example 1: program.exe .\\ \".cs, .h\" .\\output 5");
+    Console.WriteLine("Usage: <program> <scan_path> <extensions> [output_path] [start_number] [prefix]");
+    Console.WriteLine("Example 1: program.exe .\\ \".cs, .h\" .\\output 10 pcl_impl");
     Console.WriteLine("Example 2: program.exe .\\ \".cs\" 10 (without output_path)");
+    Console.WriteLine("Example 3: program.exe .\\ \".cs\" .\\output pcl_impl (without start_number)");
     return;
 }
 
@@ -27,33 +28,55 @@ string scanPath = args[0];
 string extensionsInput = args[1];
 string outputPath = Environment.CurrentDirectory;
 int startNumber = 1;
+string prefix = string.Empty;
 
-// Process optional arguments
-if (args.Length >= 3)
+// Process optional arguments based on count and type
+if (args.Length == 3)
 {
-    // Check if the last argument is a valid integer (our sequential start number)
-    if (int.TryParse(args[args.Length - 1], out int parsedStart))
+    if (int.TryParse(args[2], out int parsedNum))
     {
-        startNumber = parsedStart;
-
-        // If we have 4 or more arguments, the 3rd one is the output path
-        if (args.Length >= 4)
-        {
-            outputPath = args[2];
-        }
+        startNumber = parsedNum;
     }
     else
     {
-        // If the last argument is not a number, we treat it as the output path
         outputPath = args[2];
-
-        // If there are 4 or more arguments but the last one is not a number, it's an invalid configuration
-        if (args.Length >= 4)
-        {
-            Console.WriteLine("Error: The last argument must be a valid integer representing the starting sequential number.");
-            return;
-        }
     }
+}
+else if (args.Length == 4)
+{
+    // Scenarios:
+    // 1) <outputPath> <startNumber> (e.g., .\output 10)
+    // 2) <startNumber> <prefix>      (e.g., 10 pcl_impl)
+    // 3) <outputPath> <prefix>       (e.g., .\output pcl_impl)
+    if (int.TryParse(args[3], out int parsedNum3))
+    {
+        outputPath = args[2];
+        startNumber = parsedNum3;
+    }
+    else if (int.TryParse(args[2], out int parsedNum2))
+    {
+        startNumber = parsedNum2;
+        prefix = args[3];
+    }
+    else
+    {
+        outputPath = args[2];
+        prefix = args[3];
+    }
+}
+else if (args.Length >= 5)
+{
+    outputPath = args[2];
+    if (int.TryParse(args[3], out int parsedNum))
+    {
+        startNumber = parsedNum;
+    }
+    else
+    {
+        Console.WriteLine("Error: The 4th argument (starting number) must be a valid integer.");
+        return;
+    }
+    prefix = args[4];
 }
 
 if (!Directory.Exists(scanPath))
@@ -92,8 +115,8 @@ if (allFiles.Count == 0)
     return;
 }
 
-// 5. Instantiate the sequential Markdown file writer (passing the dynamic starting index)
-using var writer = new MdFileWriter(outputPath, maxMdSize, startNumber);
+// 5. Instantiate the sequential Markdown file writer (passing the dynamic starting index and prefix)
+using var writer = new MdFileWriter(outputPath, maxMdSize, startNumber, prefix);
 
 foreach (var file in allFiles)
 {
@@ -266,24 +289,31 @@ class MdFileWriter : IDisposable
 {
     private readonly string _outputDir;
     private readonly int _maxBytes;
+    private readonly string _prefix;
     private int _fileIndex;
     private string _currentFilePath = string.Empty;
     private StreamWriter? _writer;
 
     public int CurrentFileBytes { get; private set; }
 
-    public MdFileWriter(string outputDir, int maxBytes, int startFileIndex = 1)
+    public MdFileWriter(string outputDir, int maxBytes, int startFileIndex = 1, string prefix = "")
     {
         _outputDir = outputDir;
         _maxBytes = maxBytes;
         _fileIndex = startFileIndex;
+        _prefix = prefix;
         Directory.CreateDirectory(_outputDir);
         OpenNewFile();
     }
 
     private void OpenNewFile()
     {
-        _currentFilePath = Path.Combine(_outputDir, $"{_fileIndex:D3}.md");
+        // Define o nome do arquivo incluindo o prefixo se ele for fornecido
+        string fileName = string.IsNullOrEmpty(_prefix)
+            ? $"{_fileIndex:D3}.md"
+            : $"{_prefix}-{_fileIndex:D3}.md";
+
+        _currentFilePath = Path.Combine(_outputDir, fileName);
         _writer = new StreamWriter(_currentFilePath, false, Encoding.UTF8);
         CurrentFileBytes = 0;
     }

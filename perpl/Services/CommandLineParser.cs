@@ -7,7 +7,7 @@ internal static class CommandLineParser
     public static CommandLineOptions Parse(CommandLineParserParameters parameters)
     {
         var args = parameters.Args;
-        if (args.Length < 2 || args.Length > 4)
+        if (args.Length < 2 || args.Length > 5)
         {
             throw new ArgumentException("Quantidade de parâmetros inválida.");
         }
@@ -23,11 +23,12 @@ internal static class CommandLineParser
         }
 
         string? outputPath = null;
+        string? filePrefix = null;
         var startFromSequence = 1;
 
         if (args.Length == 3)
         {
-            // 3º argumento: pode ser outputPath ou startFrom
+            // 3rd argument: outputPath or startFrom
             if (int.TryParse(args[2], out var parsed) && parsed >= 1)
                 startFromSequence = parsed;
             else
@@ -35,12 +36,33 @@ internal static class CommandLineParser
         }
         else if (args.Length == 4)
         {
+            // 3rd is outputPath or startFrom; 4th is startFrom or filePrefix
+            if (int.TryParse(args[2], out var parsedStart) && parsedStart >= 1)
+            {
+                // args[2] = startFrom, args[3] = filePrefix
+                startFromSequence = parsedStart;
+                filePrefix = args[3];
+            }
+            else
+            {
+                outputPath = args[2];
+
+                // args[3] can be startFrom (int) or filePrefix (string)
+                if (int.TryParse(args[3], out var parsedSeq) && parsedSeq >= 1)
+                    startFromSequence = parsedSeq;
+                else
+                    filePrefix = args[3];
+            }
+        }
+        else if (args.Length == 5)
+        {
             outputPath = args[2];
 
             if (!int.TryParse(args[3], out var parsed) || parsed < 1)
                 throw new ArgumentException("O parâmetro 'start-from' deve ser um número inteiro maior ou igual a 1.");
 
             startFromSequence = parsed;
+            filePrefix = args[4];
         }
 
         return new CommandLineOptions
@@ -48,7 +70,8 @@ internal static class CommandLineParser
             InputPath = args[0],
             ExtensionPatterns = extensionPatterns,
             OutputPath = outputPath,
-            StartFromSequence = startFromSequence
+            StartFromSequence = startFromSequence,
+            FilePrefix = filePrefix
         };
     }
 }

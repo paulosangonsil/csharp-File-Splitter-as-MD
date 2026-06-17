@@ -9,6 +9,7 @@ internal sealed class MarkdownBatchWriter : IAsyncDisposable
     private readonly Encoding _encoding;
     private readonly int _maxMarkdownSizeBytes;
     private readonly string _outputDirectory, _rootInputDirectory;
+    private readonly string? _filePrefix;
     private MarkdownDocumentState? _currentDocument;
     private int _generatedFileCount, _processedFileCount;
 
@@ -19,6 +20,7 @@ internal sealed class MarkdownBatchWriter : IAsyncDisposable
         _maxMarkdownSizeBytes = parameters.MaxMarkdownSizeBytes;
         _outputDirectory = parameters.OutputDirectory;
         _rootInputDirectory = parameters.RootInputDirectory;
+        _filePrefix = parameters.FilePrefix;
         _generatedFileCount = parameters.StartFromSequence - 1; // próximo será StartFromSequence
     }
 
@@ -86,7 +88,10 @@ internal sealed class MarkdownBatchWriter : IAsyncDisposable
     private Task<MarkdownDocumentState> OpenNextDocumentAsync()
     {
         var sequence = _generatedFileCount + 1;
-        var fileName = $"{sequence:000}.md";
+        var sequenceStr = sequence.ToString("000");
+        var fileName = _filePrefix is not null && _filePrefix.Length > 0
+            ? $"{_filePrefix}-{sequenceStr}.md"
+            : $"{sequenceStr}.md";
         var filePath = Path.Combine(_outputDirectory, fileName);
         var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.Read);
         var writer = new StreamWriter(stream, _encoding);

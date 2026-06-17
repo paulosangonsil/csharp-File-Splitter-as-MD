@@ -9,38 +9,95 @@ int maxSizeKB = LoadMaxSizeKB();
 // 2. Parse arguments
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("Usage: program <scan_path> <extensions> [output_path] [start_md_index]");
+    Console.Error.WriteLine("Usage: program <scan_path> <extensions> [output_path] [start_md_index] [file_prefix]");
     Console.Error.WriteLine("Extensions: patterns separated by comma, ex: \"*.cs,*.cpp,*cpp*\"");
     Console.Error.WriteLine("start_md_index: optional number to start .md file numbering (default: 1)");
+    Console.Error.WriteLine("file_prefix: optional prefix for generated files (default: empty)");
     return 1;
 }
 
 string scanPath = args[0];
 string[] patterns = args[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-string outputDir;
+string outputDir = string.Empty;
 int startMdIndex = 1;
+string filePrefix = "";
 
-if (args.Length >= 3)
+// Parse arguments more carefully
+int argIndex = 2;
+while (argIndex < args.Length)
 {
-    // Check if the last argument is a number (start index) or a directory
-    if (args.Length >= 4 || !int.TryParse(args[^1], out startMdIndex))
+    if (argIndex == 2 && args.Length > argIndex)
     {
-        outputDir = args[2];
-        if (args.Length >= 4 && int.TryParse(args[^1], out startMdIndex))
+        // Check if it's a directory or a number
+        if (int.TryParse(args[argIndex], out int parsedIndex) && argIndex == args.Length - 1)
         {
-            // args[2] is output dir, args[3] is start index
+            // Only one argument left and it's a number - treat as start index
+            startMdIndex = parsedIndex;
+            outputDir = Directory.GetCurrentDirectory();
+            argIndex++;
         }
+        else if (Directory.Exists(args[argIndex]) || args[argIndex].Contains(Path.DirectorySeparatorChar) || args[argIndex].Contains(Path.AltDirectorySeparatorChar))
+        {
+            // It's a directory path
+            outputDir = args[argIndex];
+            argIndex++;
+        }
+        else
+        {
+            // Default output dir
+            outputDir = Directory.GetCurrentDirectory();
+            // Try to parse as number for start index
+            if (int.TryParse(args[argIndex], out parsedIndex))
+            {
+                startMdIndex = parsedIndex;
+                argIndex++;
+            }
+        }
+    }
+    else if (argIndex == 3 && args.Length > argIndex)
+    {
+        if (int.TryParse(args[argIndex], out int parsedIndex))
+        {
+            startMdIndex = parsedIndex;
+            argIndex++;
+        }
+    }
+    else if (argIndex == 4 && args.Length > argIndex)
+    {
+        filePrefix = args[argIndex];
+        argIndex++;
     }
     else
     {
-        // Only 3 args and the 3rd is a number, so it's the start index, no output dir
-        outputDir = Directory.GetCurrentDirectory();
+        // Default values for remaining parameters
+        if (string.IsNullOrEmpty(outputDir))
+            outputDir = Directory.GetCurrentDirectory();
+        if (argIndex == 3 && int.TryParse(args[argIndex], out int parsedIndex))
+        {
+            startMdIndex = parsedIndex;
+            argIndex++;
+        }
+        else
+        {
+            argIndex++;
+        }
     }
 }
-else
-{
+
+// Ensure outputDir is set
+if (string.IsNullOrEmpty(outputDir))
     outputDir = Directory.GetCurrentDirectory();
+
+// If filePrefix wasn't set in the loop and we have remaining args, try to set it
+if (string.IsNullOrEmpty(filePrefix) && args.Length > 4 && argIndex > 4)
+{
+    // Check if the last argument might be the prefix
+    string lastArg = args[^1];
+    if (!int.TryParse(lastArg, out _) && !Directory.Exists(lastArg) && !lastArg.Contains(Path.DirectorySeparatorChar))
+    {
+        filePrefix = lastArg;
+    }
 }
 
 // Resolve absolute paths
@@ -136,7 +193,10 @@ try
             if (currentWriter == null || currentSize >= maxSizeKB * 1024)
             {
                 currentWriter?.Dispose();
-                string mdFileName = Path.Combine(outputDir, $"{mdIndex:D3}.md");
+                string fileName = string.IsNullOrEmpty(filePrefix)
+                    ? $"{mdIndex:D3}.md"
+                    : $"{filePrefix}-{mdIndex:D3}.md";
+                string mdFileName = Path.Combine(outputDir, fileName);
                 currentWriter = new StreamWriter(mdFileName, false, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 currentSize = 0;
                 mdIndex++;
@@ -150,7 +210,10 @@ try
             {
                 // Force new file
                 currentWriter.Dispose();
-                string mdFileName = Path.Combine(outputDir, $"{mdIndex:D3}.md");
+                string fileName = string.IsNullOrEmpty(filePrefix)
+                    ? $"{mdIndex:D3}.md"
+                    : $"{filePrefix}-{mdIndex:D3}.md";
+                string mdFileName = Path.Combine(outputDir, fileName);
                 currentWriter = new StreamWriter(mdFileName, false, new UTF8Encoding(false));
                 currentSize = 0;
                 mdIndex++;
@@ -166,7 +229,10 @@ try
             {
                 // Extreme case: remaining space cannot fit any complete character, move to next file
                 currentWriter.Dispose();
-                string mdFileName = Path.Combine(outputDir, $"{mdIndex:D3}.md");
+                string fileName = string.IsNullOrEmpty(filePrefix)
+                    ? $"{mdIndex:D3}.md"
+                    : $"{filePrefix}-{mdIndex:D3}.md";
+                string mdFileName = Path.Combine(outputDir, fileName);
                 currentWriter = new StreamWriter(mdFileName, false, new UTF8Encoding(false));
                 currentSize = 0;
                 mdIndex++;
@@ -198,6 +264,8 @@ finally
 }
 
 Console.WriteLine($"Processing completed. Files generated in: {outputDir}");
+if (!string.IsNullOrEmpty(filePrefix))
+    Console.WriteLine($"File prefix: {filePrefix}");
 return 0;
 
 // --- Helper methods ---
@@ -329,3 +397,4 @@ static void WritePart(StreamWriter writer, string relativePath, int part, int to
     writer.WriteLine("```");
     writer.WriteLine($"--- end of '{relativePath}', part {part:D4} ---");
 }
+

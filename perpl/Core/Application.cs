@@ -65,7 +65,8 @@ internal static class Application
             OutputDirectory = outputDirectory,
             MaxMarkdownSizeBytes = settings.MaxMarkdownSizeBytes,
             RootInputDirectory = inputDirectory,
-            StartFromSequence = options.StartFromSequence
+            StartFromSequence = options.StartFromSequence,
+            FilePrefix = options.FilePrefix
         });
 
         await using (writer.ConfigureAwait(false))

@@ -17,11 +17,12 @@ int maxMdBytes = config.GetValue<int>("MaxMdSizeBytes", 28 * 1024); // default 2
 if (args.Length < 2)
 {
     Console.Error.WriteLine("""
-        Usage: CodeDumper <scan-path> <ext1[,ext2,...]> [output-path] [start-index]
+        Usage: CodeDumper <scan-path> <ext1[,ext2,...]> [output-path] [start-index] [prefix]
 
         Examples:
           CodeDumper ./src .cs,.h,.cpp ./out
-          CodeDumper ./src .cs,.h,.cpp ./out 5   <- começa em 005.md
+          CodeDumper ./src .cs,.h,.cpp ./out 5          <- começa em 005.md
+          CodeDumper ./src .cs,.h,.cpp ./out 10 pcl_impl <- gera pcl_impl-010.md, pcl_impl-011.md, ...
           CodeDumper C:\project .*cpp*
         """);
     return 1;
@@ -31,10 +32,18 @@ string scanPath = Path.GetFullPath(args[0]);
 string[] rawExts = args[1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 string outputDir = args.Length >= 3 ? Path.GetFullPath(args[2]) : invocationDir;
 
-// Último argumento opcional: número sequencial inicial dos .md (≥ 1)
+// Parâmetros opcionais: start-index e prefix podem vir em qualquer ordem após outputDir.
+// Regra: se o token for um inteiro ≥ 1, é o start-index; caso contrário, é o prefixo.
 int mdStartIndex = 1;
-if (args.Length >= 4 && int.TryParse(args[^1], out int parsedStart) && parsedStart >= 1)
-    mdStartIndex = parsedStart;
+string mdPrefix = string.Empty;
+
+for (int i = 3; i < args.Length; i++)
+{
+    if (int.TryParse(args[i], out int parsedStart) && parsedStart >= 1)
+        mdStartIndex = parsedStart;
+    else
+        mdPrefix = args[i];
+}
 
 if (!Directory.Exists(scanPath))
 {
@@ -46,20 +55,17 @@ Directory.CreateDirectory(outputDir);
 
 // ─── Extension matching ───────────────────────────────────────────────────────
 
-// Patterns may include wildcards (e.g. .*cpp*) — convert to simple Regex-free glob
 bool MatchesAnyExtension(string filePath)
 {
-    var ext = Path.GetExtension(filePath); // includes the dot, e.g. ".cpp"
+    var ext = Path.GetExtension(filePath);
     var filename = Path.GetFileName(filePath);
 
     foreach (var pattern in rawExts)
     {
-        // Normalise: if the pattern doesn't start with '.' treat it as bare ext
         var p = pattern.StartsWith('.') ? pattern : '.' + pattern;
 
         if (p.Contains('*') || p.Contains('?'))
         {
-            // Convert glob to a simple match against the full filename
             if (GlobMatch(p, ext) || GlobMatch(p, filename))
                 return true;
         }
@@ -74,7 +80,6 @@ bool MatchesAnyExtension(string filePath)
 
 static bool GlobMatch(string pattern, string input)
 {
-    // Classic DP glob match — handles * and ?
     int p = 0, s = 0, starPos = -1, match = 0;
     while (s < input.Length)
     {
@@ -122,7 +127,7 @@ static string FenceLang(string filePath)
         ".html" or ".htm" => "html",
         ".css" => "css",
         ".md" => "markdown",
-        _ => string.Empty   // unknown → plain text, no lang tag
+        _ => string.Empty
     };
 }
 
@@ -140,7 +145,7 @@ if (files.Count == 0)
     return 0;
 }
 
-Console.WriteLine($"[INFO] Found {files.Count} file(s). Max .md size: {maxMdBytes} bytes. Starting index: {mdStartIndex:D3}.");
+Console.WriteLine($"[INFO] Found {files.Count} file(s). Max .md size: {maxMdBytes} bytes. Starting index: {mdStartIndex:D3}. Prefix: '{(mdPrefix.Length > 0 ? mdPrefix : "(none)")}'.");
 
 // ─── Writer state ─────────────────────────────────────────────────────────────
 
@@ -148,11 +153,19 @@ int mdIndex = mdStartIndex;
 int currentSize = 0;
 StreamWriter? writer = null;
 
+// Gera o nome do arquivo .md com base no prefixo e índice.
+// Com prefixo  → "pcl_impl-010.md"
+// Sem prefixo  → "010.md"
+string MdFileName(int index) =>
+    mdPrefix.Length > 0
+        ? $"{mdPrefix}-{index:D3}.md"
+        : $"{index:D3}.md";
+
 StreamWriter OpenNextMd()
 {
     writer?.Flush();
     writer?.Dispose();
-    var path = Path.Combine(outputDir, $"{mdIndex:D3}.md");
+    var path = Path.Combine(outputDir, MdFileName(mdIndex));
     mdIndex++;
     currentSize = 0;
     Console.WriteLine($"[INFO] Opening {path}");
@@ -165,8 +178,7 @@ void EnsureWriter()
         writer = OpenNextMd();
 }
 
-// ─── Write helper: writes a chunk, respecting the size limit ─────────────────
-// Returns any bytes that didn't fit (empty if everything was written).
+// ─── Write helper ─────────────────────────────────────────────────────────────
 
 void WriteChunk(string text)
 {
@@ -201,38 +213,19 @@ foreach (var absPath in files)
         continue;
     }
 
-    // ── Pre-calculate how many .md parts this file will need ─────────────────
-    // We build the full annotated text for the file, then split it.
-    // Header/footer per part:
-    //   --- start of '<relPath>', part XXXX of YYYY ---
-    //   ```lang        (optional)
-    //   <content-slice>
-    //   ```            (optional)
-    //   --- end of '<relPath>', part XXXX ---
-    //
-    // Because header sizes vary by part number width, we do a two-pass approach:
-    // first figure out total parts with a conservative estimate, then write.
-
-    // Compute the content bytes
     var contentBytes = Encoding.UTF8.GetBytes(content);
     var fenceOpen = lang.Length > 0 ? $"```{lang}\n" : string.Empty;
     var fenceClose = lang.Length > 0 ? "```\n" : string.Empty;
 
-    // Overhead per part (approximate — part numbers ≤ 4 digits for the estimate)
-    // "--- start of 'X', part 0001 of 0001 ---\n" + fenceOpen + fenceClose + "--- end of X, part 0001 ---\n\n"
     int overheadPerPart = Encoding.UTF8.GetByteCount(
         $"--- start of '{relPath}', part 0001 of 0001 ---\n" +
         fenceOpen + fenceClose +
         $"--- end of '{relPath}', part 0001 ---\n\n");
 
-    // Determine how many bytes of content fit per slice (considering current md position)
-    // We'll do this dynamically as we write.
-
     int totalParts;
     {
-        // Conservative estimate: all slices get the full page minus overhead
         int usable = maxMdBytes - overheadPerPart;
-        if (usable <= 0) usable = 1; // pathological: overhead alone exceeds limit
+        if (usable <= 0) usable = 1;
         totalParts = (contentBytes.Length + usable - 1) / usable;
         if (totalParts == 0) totalParts = 1;
     }
@@ -240,7 +233,7 @@ foreach (var absPath in files)
     int partIndex = 1;
     int contentOffset = 0;
 
-    while (contentOffset <= contentBytes.Length)   // ≤ so we emit at least one part for empty files
+    while (contentOffset <= contentBytes.Length)
     {
         EnsureWriter();
 
@@ -251,7 +244,6 @@ foreach (var absPath in files)
         int footerBytes = Encoding.UTF8.GetByteCount(fenceClose + endTag);
         int available = maxMdBytes - currentSize - headerBytes - footerBytes;
 
-        // If there is no room even for the headers, roll to a new md
         if (available <= 0)
         {
             writer = OpenNextMd();
@@ -264,7 +256,6 @@ foreach (var absPath in files)
 
         var slice = Encoding.UTF8.GetString(contentBytes, contentOffset, take);
 
-        // Emit the block as a single write (so the md limit splits across files, not mid-tag)
         var block = new StringBuilder();
         block.Append(startTag);
         block.Append(fenceOpen);
